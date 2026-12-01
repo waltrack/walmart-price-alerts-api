@@ -27,6 +27,7 @@ Use it to add price alerts to your own product, for buying decisions or to watch
 - [Use cases](#use-cases)
 - [Why Waltrack?](#why-waltrack)
 - [FAQ](#faq)
+- [Official SDKs](#official-sdks)
 - [Related repositories](#related-repositories)
 - [Support](#support)
 
@@ -44,7 +45,7 @@ pip install requests        # Python
 
 ## Track a Product with a Target Price
 
-Adds an item ID, a Walmart link or a short link (walmrt.us) to your watchlist. The first check runs in the background within seconds (checking is true until then): poll GET /products/{id}, or send wait: true to get the answer once it's done (up to 45 seconds). Each price check of a tracked product costs 1 credit; a product checked daily uses about 30 credits a month. Without credits the product is added and its first check waits. What Walmart answers shows on the product (last_error), never as an error here. Adding a product you already track returns it unchanged, with status 200.
+Adds an item ID, a Walmart link or a short link (walmrt.us) to your watchlist. The first check runs in the background within seconds (checking is true until then): poll GET /products/{id}, or send wait: true to get the answer once it's done (up to 45 seconds). Each price check of a tracked product costs 1 credit; a product checked daily uses about 30 credits a month. Each alert email costs 20 credits on the free plan, 10 with credit packs, 10 on Starter, 3 on Pro, 1 on Business; without enough credits, the alert isn't sent. Without credits the product is added and its first check waits. What Walmart answers shows on the product (last_error), never as an error here. Adding a product you already track returns it unchanged, with status 200.
 
 `POST https://www.waltrack.dev/api/v1/products` · **1 credit per price check** · [API reference](https://www.waltrack.dev/docs)
 
@@ -52,9 +53,9 @@ Adds an item ID, a Walmart link or a short link (walmrt.us) to your watchlist. T
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
-| `product` | body | string | ✅ | item ID (17835006350) or Walmart product link |
+| `product` | body | string | ✅ | item ID (17835006350) or Walmart product link. |
 | `marketplace` | body | string (`com`) | — | Always com (walmart.com). A product link sets it on its own. |
-| `target_price` | body | number | — | Email the owner when the price goes at or below this amount. null removes it. |
+| `target_price` | body | number | — | Email the owner when the price goes at or below this amount (on the free plan, for the first 5 products with an alert). null removes it. |
 | `interval_minutes` | body | integer (`5`, `30`, `60`, `360`, `720`, `1440`) | — | Minutes between two checks (1440 = daily). Checks faster than daily need a plan or a credit pack: every 60 minutes with a pack or Starter, 30 with Pro, 5 with Business. |
 | `wait` | body | boolean | — | Answer once the first check is done (up to 45 seconds) |
 
@@ -103,12 +104,12 @@ type TrackAProductWithATargetPrice = {
   best_sellers_rank?: string;
   target_price?: number;
   alert_on_drop?: boolean;
+  alerts_paused?: boolean;
   interval_minutes?: number;
   status?: string;
   last_error?: string;
   found_on?: string[];
   checking?: boolean;
-  last_checked_at?: string;
   [key: string]: unknown;
 };
 
@@ -140,7 +141,7 @@ Example response from the API reference, abridged.
   "marketplace": "com",
   "url": "https://www.walmart.com/ip/17835006350",
   "title": "Wireless Earbuds, Bluetooth 5.3, Noise Cancelling",
-  "image": "https://i5.walmartimages.com/seo/…jpeg",
+  "image": "https://i5.walmartimages.com/seo/AirPods-Pro-3.jpeg",
   "brand": "Example Audio",
   "currency": "USD",
   "price": 79.99,
@@ -154,12 +155,12 @@ Example response from the API reference, abridged.
   "best_sellers_rank": null,
   "target_price": 70,
   "alert_on_drop": true,
+  "alerts_paused": false,
   "interval_minutes": 1440,
   "status": "active",
   "last_error": null,
   "found_on": [],
-  "checking": false,
-  "last_checked_at": "2026-11-03T08:00:12.441Z"
+  "checking": false
 }
 ```
 
@@ -176,7 +177,7 @@ Example response from the API reference, abridged.
 | `brand` | string | Brand shown by Walmart |
 | `currency` | string | ISO code, e.g. USD, EUR, JPY |
 | `price` | number | Latest price; null when there is no offer |
-| `first_price` | number | Price at the first check |
+| `first_price` | number | Price at the first check. It starts over, like lowest_price and highest_price, if the price's currency changes. A price the store converted to another currency  |
 | `lowest_price` | number | Lowest price seen |
 | `highest_price` | number | Highest price seen |
 | `in_stock` | boolean | null until the first check |
@@ -185,17 +186,17 @@ Example response from the API reference, abridged.
 | `seller` | string | Seller of the offer shown (Buy Box) |
 | `best_sellers_rank` | string | Always null: Walmart has no Best Sellers Rank |
 | `target_price` | number | Alert threshold |
-| `alert_on_drop` | boolean | Email when the price drops or the product is back in stock |
+| `alert_on_drop` | boolean | Email when the price drops or the product is back in stock (on the free plan, for the first 5 products with an alert) |
+| `alerts_paused` | boolean | true when the product has an alert set (alert_on_drop or target_price) but no email goes: past the free plan's 5 products with an alert. A plan or a credit pack |
 | `interval_minutes` | integer | Minutes between two checks |
 | `status` | string | Paused products aren't checked |
 | `last_error` | string | Why the last check didn't go through, if it didn't |
-| `found_on` | string[] | When last_error is product_not_found: marketplaces where the item ID exists |
+| `found_on` | string[] | Always empty: there is no other marketplace to find it on |
 | `checking` | boolean | A check is due or running; poll until it's false |
-| `last_checked_at` | string | When the last check ran |
 
 ## Change Alerts
 
-Target price, drop alerts, check interval, or pause. Send only what changes.
+Target price, drop alerts, check interval, or pause. Send only what changes. On the free plan, alerts (price drop, back in stock, target price) email for the first 5 products added among the active ones with an alert set; the others stay tracked, without emails (alerts_paused: true), until one of those has its alert turned off or is paused. A plan or a credit pack alerts on every product. alert_on_drop and target_price can be set on any product either way.
 
 `PATCH https://www.waltrack.dev/api/v1/products/{id}` · **No credit** · [API reference](https://www.waltrack.dev/docs)
 
@@ -204,9 +205,9 @@ Target price, drop alerts, check interval, or pause. Send only what changes.
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string | ✅ | product_id returned when the product was added |
-| `target_price` | body | number | — | Email the owner when the price goes at or below this amount. null removes it. |
+| `target_price` | body | number | — | Email the owner when the price goes at or below this amount (on the free plan, for the first 5 products with an alert). null removes it. |
 | `interval_minutes` | body | integer (`5`, `30`, `60`, `360`, `720`, `1440`) | — | Minutes between two checks (1440 = daily). Checks faster than daily need a plan or a credit pack: every 60 minutes with a pack or Starter, 30 with Pro, 5 with Business. |
-| `alert_on_drop` | body | boolean | — | Email when the price drops or the product is back in stock |
+| `alert_on_drop` | body | boolean | — | Email when the price drops or the product is back in stock (on the free plan, for the first 5 products with an alert) |
 | `paused` | body | boolean | — | Stop checking (and charging) for now; false resumes |
 
 ### Python example
@@ -254,12 +255,12 @@ type ChangeAlerts = {
   best_sellers_rank?: string;
   target_price?: number;
   alert_on_drop?: boolean;
+  alerts_paused?: boolean;
   interval_minutes?: number;
   status?: string;
   last_error?: string;
   found_on?: string[];
   checking?: boolean;
-  last_checked_at?: string;
   [key: string]: unknown;
 };
 
@@ -290,7 +291,7 @@ Example response from the API reference, abridged.
   "marketplace": "com",
   "url": "https://www.walmart.com/ip/17835006350",
   "title": "Wireless Earbuds, Bluetooth 5.3, Noise Cancelling",
-  "image": "https://i5.walmartimages.com/seo/…jpeg",
+  "image": "https://i5.walmartimages.com/seo/AirPods-Pro-3.jpeg",
   "brand": "Example Audio",
   "currency": "USD",
   "price": 79.99,
@@ -304,12 +305,12 @@ Example response from the API reference, abridged.
   "best_sellers_rank": null,
   "target_price": 70,
   "alert_on_drop": true,
+  "alerts_paused": false,
   "interval_minutes": 1440,
   "status": "active",
   "last_error": null,
   "found_on": [],
-  "checking": false,
-  "last_checked_at": "2026-11-03T08:00:12.441Z"
+  "checking": false
 }
 ```
 
@@ -326,7 +327,7 @@ Example response from the API reference, abridged.
 | `brand` | string | Brand shown by Walmart |
 | `currency` | string | ISO code, e.g. USD, EUR, JPY |
 | `price` | number | Latest price; null when there is no offer |
-| `first_price` | number | Price at the first check |
+| `first_price` | number | Price at the first check. It starts over, like lowest_price and highest_price, if the price's currency changes. A price the store converted to another currency  |
 | `lowest_price` | number | Lowest price seen |
 | `highest_price` | number | Highest price seen |
 | `in_stock` | boolean | null until the first check |
@@ -335,13 +336,13 @@ Example response from the API reference, abridged.
 | `seller` | string | Seller of the offer shown (Buy Box) |
 | `best_sellers_rank` | string | Always null: Walmart has no Best Sellers Rank |
 | `target_price` | number | Alert threshold |
-| `alert_on_drop` | boolean | Email when the price drops or the product is back in stock |
+| `alert_on_drop` | boolean | Email when the price drops or the product is back in stock (on the free plan, for the first 5 products with an alert) |
+| `alerts_paused` | boolean | true when the product has an alert set (alert_on_drop or target_price) but no email goes: past the free plan's 5 products with an alert. A plan or a credit pack |
 | `interval_minutes` | integer | Minutes between two checks |
 | `status` | string | Paused products aren't checked |
 | `last_error` | string | Why the last check didn't go through, if it didn't |
-| `found_on` | string[] | When last_error is product_not_found: marketplaces where the item ID exists |
+| `found_on` | string[] | Always empty: there is no other marketplace to find it on |
 | `checking` | boolean | A check is due or running; poll until it's false |
-| `last_checked_at` | string | When the last check ran |
 
 ## Code examples in other languages
 
@@ -402,6 +403,21 @@ It is the number at the end of a `walmart.com/ip/` link. You can also send the w
 
 Any language that can make an HTTP request. This README shows Python and TypeScript; the [`examples/`](examples) folder contains cURL, PHP, C#, Go, Java, Ruby and Node.js.
 
+## Official SDKs
+
+Use Waltrack from your own language with a typed client:
+
+| SDK | Package | Install |
+| --- | --- | --- |
+| Node.js | [`@waltrack/sdk`](https://www.npmjs.com/package/@waltrack/sdk) | `npm install @waltrack/sdk` |
+| Python | [`waltrack`](https://pypi.org/project/waltrack/) | `pip install waltrack` |
+| Go | [`waltrack-go`](https://pkg.go.dev/github.com/waltrack/waltrack-go) | `go get github.com/waltrack/waltrack-go` |
+| .NET | [`Waltrack`](https://www.nuget.org/packages/Waltrack) | `dotnet add package Waltrack` |
+| Ruby | [`waltrack`](https://rubygems.org/gems/waltrack) | `gem install waltrack` |
+| PHP | [`waltrack/sdk`](https://packagist.org/packages/waltrack/sdk) | `composer require waltrack/sdk` |
+| Java | [`waltrack-java`](https://github.com/waltrack/waltrack-java) | build from source, see its README |
+| CLI | [`@waltrack/cli`](https://www.npmjs.com/package/@waltrack/cli) | `npm install -g @waltrack/cli` |
+| MCP server | [`@waltrack/mcp`](https://www.npmjs.com/package/@waltrack/mcp) | `npx -y @waltrack/mcp` |
 
 ## Related repositories
 
